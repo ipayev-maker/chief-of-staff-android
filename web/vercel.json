@@ -5,6 +5,10 @@
   "cleanUrls": true,
   "rewrites": [
     {
+      "source": "/api/data/archive",
+      "destination": "https://spabmyyxiufuzsaydrmx.supabase.co/functions/v1/cos-dashboard/archive"
+    },
+    {
       "source": "/api/session",
       "destination": "https://spabmyyxiufuzsaydrmx.supabase.co/functions/v1/cos-dashboard/session"
     },

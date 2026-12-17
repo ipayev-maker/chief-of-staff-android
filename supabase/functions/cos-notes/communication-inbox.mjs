@@ -231,7 +231,7 @@ async function contextFor(store){
     store.list('commitments','select='+TASK_FIELDS+'&deleted_at=is.null&status=in.(open,paused)&order=updated_at.desc'),
     store.list('cos_project_briefs','select=project_id,revision,document&order=project_id.asc'),
   ]);
-  return {projects,participants,tasks,briefs};
+  return {projects,participants,tasks,briefs:briefs.filter(b=>projects.some(p=>p.id===b.project_id))};
 }
 function modelContext(context){return {projects:context.projects.slice(0,200),participants:context.participants.slice(0,500),
   tasks:context.tasks.slice(0,350).map(({id,description,project_id,participant_id,status,direction,deadline})=>({id,description,project_id,participant_id,status,direction,deadline})),
@@ -473,3 +473,4 @@ export function createCommunicationInbox({store,model,voice,now=()=>new Date(),u
   }
   return {get,list,setContext,addAction,analyze,recover,process:item=>analyze(item.id,{revision:item.revision}),apply,autoApply,deliverMail,cancel,defer,resume,audio};
 }
+

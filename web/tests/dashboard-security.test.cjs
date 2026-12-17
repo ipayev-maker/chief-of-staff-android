@@ -20,7 +20,7 @@ test('foreign, expired and duplicate-cookie sessions fail closed',async()=>{
 });
 test('owner requests use a fixed upstream, server credentials and public schema; responses are private',async()=>{
  const f=await fixture();const r=await f.handler(f.request('/rest/v1/projects?select=id&limit=1',{headers:{apikey:'attacker',Authorization:'Bearer attacker','Accept-Profile':'vault'}}));
- assert.equal(r.status,200);assert.equal(f.calls[0].url,'https://db.example.test/rest/v1/projects?select=id&limit=1');assert.equal(f.calls[0].headers.get('Authorization'),'Bearer server-only-secret');assert.equal(f.calls[0].headers.get('Accept-Profile'),'public');assert.match(r.headers.get('Cache-Control'),/no-store/);assert.equal(r.headers.get('Access-Control-Allow-Origin'),null);assert.equal(r.headers.get('Authorization'),null);
+ assert.equal(r.status,200);assert.equal(f.calls[0].url,'https://db.example.test/rest/v1/projects?select=id&limit=1&archived_at=is.null');assert.equal(f.calls[0].headers.get('Authorization'),'Bearer server-only-secret');assert.equal(f.calls[0].headers.get('Accept-Profile'),'public');assert.match(r.headers.get('Cache-Control'),/no-store/);assert.equal(r.headers.get('Access-Control-Allow-Origin'),null);assert.equal(r.headers.get('Authorization'),null);
 });
 test('private tables, RPCs, arbitrary functions, external media buckets and cross-site writes are rejected',async()=>{
  const f=await fixture();for(const route of ['/rest/v1/cos_calendar_sessions','/rest/v1/cos_settings','/rest/v1/rpc/cos_calendar_get_config','/functions/v1/cos-v3-export','/storage/v1/object/authenticated/cos-v3-preview/source'])assert.equal((await f.handler(f.request(route))).status,404);
@@ -77,7 +77,22 @@ test('the shipped Android startup URL is deployed and retains Google, PIN and pr
  const makeRequest=(target,owner=true)=>new Request(target,{headers:{Origin:origin,...(owner?{Cookie:'__Host-cos-calendar-session='+token}:{})}});
  const anonymous=await fixture();assert.equal((await anonymous.handler(makeRequest(destination,false))).status,401);assert.equal(anonymous.calls.length,0);
  const locked=await fixture({unlocked:false});assert.equal((await locked.handler(makeRequest(destination))).status,423);assert.equal(locked.calls.length,0);
- const owner=await fixture();assert.equal((await owner.handler(makeRequest(destination))).status,200);assert.equal(owner.calls[0].url,'https://db.example.test/rest/v1/commitments'+url.search);
+ const owner=await fixture();assert.equal((await owner.handler(makeRequest(destination))).status,200);assert.equal(owner.calls[0].url,'https://db.example.test/rest/v1/commitments'+url.search+'&archived_at=is.null');
  const privateTarget=rewritten(new URL('/api/data/rest/v1/cos_calendar_sessions',origin));assert.equal((await owner.handler(makeRequest(privateTarget))).status,404);assert.equal(owner.calls.length,1);
  const cache=config.headers.find(r=>r.source==='/api/data/rest/v1/:path*');assert.ok(cache);assert.ok(cache.headers.some(h=>h.key==='Cache-Control'&&h.value.includes('no-store')));
+});
+
+
+test('archive writes require owner and PIN; normal reads hide archives but archive view can read them',async()=>{
+ const id='00000000-0000-4000-8000-000000000001';
+ for(const [options,status] of [[{session:null},401],[{unlocked:false},423]]){
+  const f=await fixture(options);assert.equal((await f.handler(f.request('/archive',{method:'POST',body:JSON.stringify({kind:'task',id,archived:true})}))).status,status);
+ }
+ const f=await fixture();
+ assert.equal((await f.handler(f.request('/archive',{method:'POST',body:'{"kind":"secret","id":"bad","archived":true}'}))).status,400);
+ assert.equal((await f.handler(f.request('/archive',{method:'POST',headers:{Origin:'https://evil.test'},body:JSON.stringify({kind:'task',id,archived:true})}))).status,403);
+ for(const table of ['projects','commitments','meetings']){
+  await f.handler(f.request('/rest/v1/'+table));assert.equal(new URL(f.calls.at(-1).url).searchParams.get('archived_at'),'is.null');
+  await f.handler(f.request('/rest/v1/'+table+'?archived_at=not.is.null'));assert.equal(new URL(f.calls.at(-1).url).searchParams.get('archived_at'),'not.is.null');
+ }
 });

@@ -65,10 +65,18 @@ export function createDashboardHandler({store,url,serviceKey,fetchImpl=fetch,now
    const pin=await pinStatus(store,request);
    if(!pin.authenticated)return json({error:'unauthorized'},401);
    if(!pin.unlocked)return json({error:'pin_required',setupRequired:pin.setupRequired},423);
+   if(path==='/archive'&&request.method==='POST'){
+    let data;try{data=JSON.parse(new TextDecoder().decode(await boundedBody(request,1024)))}catch{failure(400,'invalid_archive_request')}
+    if(!data||!['project','task'].includes(data.kind)||typeof data.archived!=='boolean'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id||''))failure(400,'invalid_archive_request');
+    try{return json(await store.rpc('cos_set_archive',{p_kind:data.kind,p_id:data.id,p_archived:data.archived}))}
+    catch(e){if(e.code==='55000')failure(409,'archive_conflict');if(e.code==='P0002')failure(404,'not_found');throw e}
+   }
    let target,storage=false;
    const rest=/^\/rest\/v1\/([a-z_]+)$/.exec(path),fn=/^\/(?:ai|functions\/v1)\/([a-z-]+)$/.exec(path);
    if(rest&&TABLES.has(rest[1])&&['GET','HEAD','POST','PATCH','DELETE'].includes(request.method)){
-    target=path+input.search;
+    const params=new URLSearchParams(input.search);
+    const hideArchive=['projects','commitments','meetings'].includes(rest[1])&&['GET','HEAD','PATCH','DELETE'].includes(request.method)&&!params.has('archived_at');
+    target=path+input.search+(hideArchive?(input.search?'&':'?')+'archived_at=is.null':'');
    }else if(fn&&FUNCTIONS.has(fn[1])&&request.method==='POST'){
     if(input.search)failure(400,'invalid_request');target='/functions/v1/'+fn[1];
    }else{
@@ -97,3 +105,4 @@ export function createDashboardHandler({store,url,serviceKey,fetchImpl=fetch,now
   }catch(error){return json({error:error.status&&error.code?error.code:'dashboard_unavailable'},error.status||503)}
  };
 }
+
