@@ -92,7 +92,11 @@ export function createStore({ url, serviceKey, fetchImpl = fetch,
 
   async function request(path, { method = 'GET', query = '', body, prefer = '', timeoutMs = requestTimeoutMs } = {}) {
     const target = new URL(`/rest/v1/${path}`, base);
-    target.search = parameters(query).toString();
+    const params=parameters(query);
+    // Archives are absent from ordinary reads and writes, including AI context
+    // and calendar reconciliation. Explicit archive filters are owner UI reads.
+    if (['projects','commitments','meetings'].includes(path) && ['GET','PATCH','DELETE'].includes(method) && !params.has('archived_at')) params.set('archived_at','is.null');
+    target.search = params.toString();
     let response, text, timeoutId;
     const operation = method;
     const controller = new AbortController();
@@ -258,3 +262,4 @@ export function createStore({ url, serviceKey, fetchImpl = fetch,
 
   return Object.freeze({ list, rows: list, page, insert, upsert, patch, remove, rpc });
 }
+
